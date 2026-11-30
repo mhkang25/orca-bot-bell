@@ -1,0 +1,1 @@
+﻿{ "name": "agent-inbox-plugin", "private": true, "scripts": { "typecheck": "tsc -p ." }, "devDependencies": { "@types/node": "^22.10.0", "typescript": "^5.7.0" } }

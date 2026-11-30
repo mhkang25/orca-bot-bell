@@ -1,0 +1,51 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "id": "bot-bell",
+  "name": "Bot Bell",
+  "version": "0.4.0",
+  "description": "A desktop bell for your Orca bots (Korean: 봇 알림함). Collects the questions your bots wait on you for and the messages they send, including bots on paired PCs, and serves them to a floating Windows bell widget. Without the widget, the count shows in the status bar.",
+  "author": {
+    "name": "mhkang25",
+    "url": "https://github.com/mhkang25"
+  },
+  "repository": "https://github.com/mhkang25/orca-bot-bell",
+  "homepage": "https://github.com/mhkang25/orca-bot-bell",
+  "license": "MIT",
+  "icon": "assets/icon.png",
+  "engines": {
+    "orca": ">=1.4.259"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "events": [
+      {
+        "on": "agent.status.changed"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "inbox-unread",
+        "text": "Bot Bell",
+        "icon": "bell",
+        "tooltip": "Questions and messages from your bots"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "workspace:write"
+    },
+    {
+      "kind": "storage:own"
+    }
+  ]
+}
