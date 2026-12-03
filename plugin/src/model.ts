@@ -38,6 +38,10 @@ export type Notice = {
 /** 워커가 위젯에 내주는 목록. */
 export type InboxState = { items: Notice[] }
 
+/**
+ * 목록 상한. 넘치면 오래된 메시지부터 지운다. 답하지 않은 질문은 세기는 하되 지우지 않는다
+ * (0.4.0 까지는 최신 200개만 남겨 오래된 미해결 질문도 잘려 나갔다).
+ */
 export const MAX_NOTICES = 200
 export const BODY_MAX = 600
 
@@ -54,7 +58,24 @@ export function unreadCount(items: readonly Notice[]): number {
 /** 새 알림을 시각 순(최신 먼저)으로 넣고 최대 개수를 넘는 오래된 것을 버린다. 같은 id 는 넣지 않는다. */
 export function add(items: readonly Notice[], n: Notice): Notice[] {
   if (items.some((x) => x.id === n.id)) return [...items]
-  return [...items, n].sort((a, b) => b.at - a.at).slice(0, MAX_NOTICES)
+  return trim([...items, n])
+}
+
+/** 최신 먼저로 두고, MAX_NOTICES 를 넘으면 가장 오래된 메시지부터 지운다. 질문은 지우지 않는다. */
+export function trim(items: readonly Notice[], max = MAX_NOTICES): Notice[] {
+  const sorted = [...items].sort((a, b) => b.at - a.at)
+  let over = sorted.length - max
+  if (over <= 0) return sorted
+  const out: Notice[] = []
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    const n = sorted[i]
+    if (over > 0 && n.kind === 'message') {
+      over--
+      continue
+    }
+    out.push(n)
+  }
+  return out.reverse()
 }
 
 /** 지금 열려 있는 질문 id 목록에 없는 question 알림을 지운다(사용자가 답한 것). */
@@ -92,7 +113,7 @@ export function clip(text: string, max = BODY_MAX): string {
 /** 저장소에서 읽은 값이 알림 배열 모양인지 거른다(예전 형식은 버린다). */
 export function sanitize(value: unknown): Notice[] {
   if (!Array.isArray(value)) return []
-  return value
+  const list = value
     .filter(
       (v): v is Notice =>
         !!v &&
@@ -102,5 +123,5 @@ export function sanitize(value: unknown): Notice[] {
     )
     // 예전에 읽음으로 바뀐 미해결 질문도 다시 개수에 들게 한다
     .map((n) => (n.kind === 'question' && !n.unread ? { ...n, unread: true } : n))
-    .slice(0, MAX_NOTICES)
+  return trim(list)
 }

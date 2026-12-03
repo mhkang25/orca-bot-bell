@@ -79,7 +79,7 @@ Orca 상태 표시줄에 **Bot Bell N**(기다리는 질문·알림 수, 질문�
 - **자체 코드 실행**(`trusted-worker`): 별도 Node.js 프로세스에서 사용자 계정 권한으로 돕니다.
 - `agent:read`: 봇 채팅 상태가 바뀌면 바로 다시 읽으려고 씁니다.
 - `workspace:read` / `workspace:write`: 봇 홈 작업공간을 찾고, 알림을 누르면 그 작업공간을 엽니다.
-- `storage:own`: 목록(최근 200개)과 지운 알림 id 를 보관합니다.
+- `storage:own`: 목록(최근 200개, 답하지 않은 질문은 빼지 않음), 지운 알림 id, 다른 PC 봇의 마지막 이름·얼굴을 보관합니다.
 
 워커가 실제로 하는 일:
 
@@ -87,7 +87,8 @@ Orca 상태 표시줄에 **Bot Bell N**(기다리는 질문·알림 수, 질문�
   `orca bot chats`, `orca worktree ps`, `orca environment list`(다른 PC 는 `--environment <서버>`).
 - `%USERPROFILE%\.orca\bots\*\bot.json` 에서 봇 이름과 얼굴을 읽습니다.
 - 다른 PC 봇의 얼굴은 CLI 명령이 없어서, Orca 설치본에 있는 Orca 런타임 클라이언트를 불러
-  `bots.list`, `bots.avatar.read` 로 읽습니다. Orca 업데이트로 그 파일 위치가 바뀌면 머리글자로 보입니다.
+  `bots.list`, `bots.avatar.read` 로 읽습니다. Orca CLI 처럼 환경 저장소를 인라인으로 돌립니다(Orca 1.4.287 부터 필요).
+  마지막으로 받은 얼굴은 남겨 두어 그 PC 가 꺼져 있어도 보입니다. Orca 업데이트로 그 파일 위치가 바뀌면 한 번도 못 받은 봇은 머리글자로 보입니다.
 - 목록은 `127.0.0.1` 에서만 내줍니다. 포트는 47823 부터, 토큰은 무작위로 만들어
   `%LOCALAPPDATA%\OrcaInbox\endpoint.json` 에 적습니다. 그 밖으로는 아무것도 보내지 않고, 추적·통계 수집도 없습니다.
 

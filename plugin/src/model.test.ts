@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { add, clearMessages, dropAnswered, isWorthNotifying, MAX_NOTICES, remove, unreadCount, type Notice } from './model'
+import { add, clearMessages, dropAnswered, isWorthNotifying, MAX_NOTICES, remove, sanitize, unreadCount, type Notice } from './model'
 
 const n = (id: string, kind: Notice['kind'], at = 0, unread = true): Notice => ({
   id,
@@ -66,4 +66,15 @@ test('NO_REPLY 와 빈 말은 알리지 않는다', () => {
   assert.equal(isWorthNotifying('  '), false)
   assert.equal(isWorthNotifying(null), false)
   assert.equal(isWorthNotifying('브리핑'), true)
+})
+
+test('상한을 넘으면 오래된 메시지부터 지우고, 답하지 않은 질문은 아무리 오래돼도 남긴다(0.4.1)', () => {
+  let items: Notice[] = [n('old-q', 'question', 0)]
+  for (let i = 1; i <= MAX_NOTICES + 10; i++) items = add(items, n(String(i), 'message', i))
+  assert.equal(items.length, MAX_NOTICES)
+  assert.ok(items.some((x) => x.id === 'old-q'), '오래된 미해결 질문이 잘려 나감')
+  // 저장소에서 읽을 때도 같다
+  const stored = [...items, n('older-m', 'message', -1)]
+  assert.ok(sanitize(stored).some((x) => x.id === 'old-q'))
+  assert.equal(sanitize(stored).length, MAX_NOTICES)
 })

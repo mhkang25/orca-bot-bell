@@ -26,7 +26,7 @@ import {
   botKey,
   chatIdOfPane,
   cliReader,
-  lastCliError,
+  takeCliError,
   type BotChat,
   type BotHome,
   type BotInfo,
@@ -130,6 +130,11 @@ export class LateReads {
 
 const ITEMS_KEY = 'items.v2'
 const SEEN_KEY = 'seenMessages.v2'
+/**
+ * 다른 PC 봇 목록과 마지막으로 받은 얼굴(0.3.8). 워커가 다시 뜬 뒤(Orca 업데이트 등) 그 PC 가 꺼져 있거나
+ * 얼굴 읽기가 실패해도 이미 있는 알림에 얼굴이 남게 한다.
+ */
+const REMOTE_KEY = 'remote.v1'
 const STATUS_ID = 'inbox-unread'
 const SYNC_EVERY_MS = 45_000
 const MAX_SEEN = 500
@@ -143,6 +148,11 @@ export class Inbox {
   private workspaceRowsAt = 0
   /** 마지막으로 읽은 다른 PC 봇. 봇 목록을 못 읽을 때(다른 PC 꺼짐 등) 이것으로 둔다. */
   private remoteBots: BotInfo[] = []
+  /** 저장소에 마지막으로 남긴 remote.v1(같으면 다시 쓰지 않는다). */
+  private remoteSaved = ''
+  /** 마지막으로 남긴 CLI 실패(같은 것은 다시 남기지 않는다). */
+  private loggedCliError = ''
+  private loggedCliAt = 0
   /** 서버 -> 다른 PC 봇 얼굴(봇 id 별). until 이 지나면 다시 받는다. */
   private looks = new Map<string, { until: number; at: number; byId: Map<string, LookInfo>; sig: string }>()
   private lookLoading = new Set<string>()
@@ -169,7 +179,65 @@ export class Inbox {
     this.items = sanitize(await this.orca.storage.get(ITEMS_KEY))
     const seen = await this.orca.storage.get(SEEN_KEY)
     this.seen = Array.isArray(seen) ? seen.filter((x): x is string => typeof x === 'string') : []
+    this.loadRemote(await this.orca.storage.get(REMOTE_KEY))
     this.rev++
+  }
+
+  /** remote.v1 을 읽는다. 받아 둔 얼굴은 곧바로 다시 확인하도록 until 을 0 으로 둔다. */
+  private loadRemote(value: unknown): void {
+    const v = value as { bots?: unknown; looks?: unknown } | null | undefined
+    if (!v || typeof v !== 'object') return
+    const str = (x: unknown) => (typeof x === 'string' ? x : null)
+    const num = (x: unknown) => (typeof x === 'number' ? x : null)
+    if (Array.isArray(v.bots)) {
+      this.remoteBots = v.bots
+        .filter((b): b is Record<string, unknown> => !!b && typeof b === 'object' && typeof b.id === 'string' && typeof b.name === 'string' && typeof b.server === 'string')
+        .map((b) => ({
+          id: b.id as string,
+          name: b.name as string,
+          agent: str(b.agent) ?? '',
+          avatar: '',
+          avatarColor: null,
+          dir: '',
+          server: b.server as string,
+          hostId: str(b.hostId)
+        }))
+    }
+    if (v.looks && typeof v.looks === 'object') {
+      for (const [server, list] of Object.entries(v.looks as Record<string, unknown>)) {
+        if (!Array.isArray(list)) continue
+        const byId = new Map<string, LookInfo>()
+        for (const l of list as Record<string, unknown>[]) {
+          if (!l || typeof l.id !== 'string' || typeof l.avatar !== 'string') continue
+          const png = str(l.png)
+          byId.set(l.id, {
+            avatar: l.avatar,
+            avatarColor: str(l.avatarColor),
+            avatarOutfit: str(l.avatarOutfit),
+            avatarRevision: num(l.avatarRevision),
+            png: png && existsSync(png) ? png : null,
+            pngHash: png && existsSync(png) ? str(l.pngHash) ?? '' : ''
+          })
+        }
+        this.looks.set(server, { until: 0, at: 0, byId, sig: lookSig(byId) })
+      }
+    }
+    this.remoteSaved = JSON.stringify(this.remoteSnapshot())
+  }
+
+  private remoteSnapshot() {
+    return {
+      bots: this.remoteBots.map((b) => ({ id: b.id, name: b.name, agent: b.agent, server: b.server, hostId: b.hostId })),
+      looks: Object.fromEntries([...this.looks].map(([server, c]) => [server, [...c.byId].map(([id, l]) => ({ id, ...l, png: l.png }))]))
+    }
+  }
+
+  /** 다른 PC 봇 목록·얼굴이 바뀌었으면 저장소에 남긴다. */
+  private saveRemote(): void {
+    const snap = JSON.stringify(this.remoteSnapshot())
+    if (snap === this.remoteSaved) return
+    this.remoteSaved = snap
+    void this.orca.storage.set(REMOTE_KEY, JSON.parse(snap)).catch((e: unknown) => this.orca.log(`다른 PC 봇 정보 저장 실패: ${String(e)}`))
   }
 
   state(): InboxState {
@@ -277,7 +345,13 @@ export class Inbox {
    */
   private async readRemoteBots(): Promise<BotInfo[]> {
     const r = await this.late.get('bots', () => this.reader.bots(), this.remoteWaitMs)
-    if (r?.value) this.remoteBots = r.value.filter((b) => b.server)
+    if (r?.value) {
+      const fresh = r.value.filter((b) => b.server)
+      // 목록에 한 봇도 안 나온 PC(꺼졌거나 닿지 않음)는 지난번 봇을 그대로 둔다. 그래야 이미 있는 알림의 얼굴·이름이 남는다.
+      const servers = new Set(fresh.map((b) => b.server))
+      this.remoteBots = [...fresh, ...this.remoteBots.filter((b) => !servers.has(b.server))]
+      this.saveRemote()
+    }
     this.refreshLooks(this.remoteBots)
     return this.remoteBots.map((b) => this.withLook(b))
   }
@@ -320,9 +394,10 @@ export class Inbox {
               pngHash
             })
           }
-          const sig = JSON.stringify([...byId].map(([id, v]) => [id, v.avatar, v.avatarColor, v.avatarOutfit, v.avatarRevision, v.pngHash]).sort())
+          const sig = lookSig(byId)
           this.looks.set(server, { until: at + this.lookTimes.ttl, at, byId, sig })
           if (sig !== (cached?.sig ?? '')) this.rev++
+          this.saveRemote()
         })
         .catch((e) => this.orca.log(`다른 PC 봇 얼굴 읽기 실패(${server}): ${String(e)}`))
         .finally(() => this.lookLoading.delete(server))
@@ -482,7 +557,14 @@ export class Inbox {
         this.seen = this.seen.slice(-MAX_SEEN)
         await this.orca.storage.set(SEEN_KEY, this.seen)
       }
-      if (lastCliError) this.orca.log(`CLI 읽기 실패가 있었습니다: ${lastCliError}`)
+      // 같은 실패는 한 번만 남긴다(0.3.7 까지는 한 번 실패하면 동기화마다 같은 줄을 남겼다)
+      // 같은 실패가 이어지면 30분에 한 번만 다시 남긴다.
+      const cliError = takeCliError()
+      if (cliError && (cliError !== this.loggedCliError || Date.now() - this.loggedCliAt >= 30 * 60_000)) {
+        this.orca.log(`CLI 읽기 실패가 있었습니다: ${cliError}`)
+        this.loggedCliError = cliError
+        this.loggedCliAt = Date.now()
+      }
       return this.commit(next)
     }
   }
@@ -538,6 +620,11 @@ export class Inbox {
     if (n.kind === 'message') await this.remove(id)
     return { opened }
   }
+}
+
+/** 얼굴 목록이 바뀌었는지 보는 값. */
+function lookSig(byId: ReadonlyMap<string, LookInfo>): string {
+  return JSON.stringify([...byId].map(([id, v]) => [id, v.avatar, v.avatarColor, v.avatarOutfit, v.avatarRevision, v.pngHash]).sort())
 }
 
 function normalizePath(p: string): string {

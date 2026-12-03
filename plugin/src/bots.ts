@@ -271,6 +271,13 @@ function cliEnv(): NodeJS.ProcessEnv {
 /** 마지막으로 CLI 가 실패한 까닭. 로그용. */
 export let lastCliError = ''
 
+/** 쌓인 CLI 실패 까닭을 꺼내고 비운다(같은 실패를 동기화마다 다시 남기지 않게). */
+export function takeCliError(): string {
+  const e = lastCliError
+  lastCliError = ''
+  return e
+}
+
 function runCli<T>(args: string[], timeout = 20000): Promise<T | null> {
   if (process.env.ORCA_INBOX_CLI === 'off') return Promise.resolve(null)
   return new Promise((resolve) => {
@@ -406,9 +413,17 @@ export function cliReader(root = botsRoot()): BotReader {
  * 자식 프로세스에서 불러 쓴다. Orca 가 바뀌어 안 되면 null(얼굴 없이 머리글자로).
  */
 const LOOKS_SCRIPT = `
-const { client, server } = JSON.parse(process.env.ORCA_INBOX_LOOK)
+const { client, store, server } = JSON.parse(process.env.ORCA_INBOX_LOOK)
+// Orca 1.4.287 부터 환경 저장소가 기본으로 워커 스레드에서 도는데, 그 진입 파일은 app.asar 안에만 있어
+// 이 자식 프로세스에서는 'Cannot find module …-worker-entry.js' 로 실패한다. Orca CLI 처럼 인라인으로 돌린다.
+let ex = null
+if (store) { try { ex = require(store); ex.useInlineEnvironmentStoreForCli() } catch { ex = null } }
 const { RuntimeClient } = require(client)
-const done = (v) => { process.stdout.write(JSON.stringify(v)); process.exit(0) }
+const done = async (v) => {
+  // 마지막 사용 시각 같은 저장소 쓰기가 끝난 뒤 나간다(3초까지)
+  try { if (ex && ex.closeAdmittedEnvironmentStore) await Promise.race([ex.closeAdmittedEnvironmentStore(), new Promise((r) => setTimeout(r, 3000))]) } catch {}
+  process.stdout.write(JSON.stringify(v)); process.exit(0)
+}
 ;(async () => {
   const c = new RuntimeClient(undefined, 10000, null, server)
   const r = await c.call('bots.list')
@@ -430,7 +445,7 @@ const done = (v) => { process.stdout.write(JSON.stringify(v)); process.exit(0) }
       png
     })
   }
-  done({ ok: true, bots: out })
+  await done({ ok: true, bots: out })
 })().catch((e) => done({ ok: false, error: String((e && e.message) || e) }))
 `
 
@@ -443,14 +458,24 @@ export function orcaCliClientModule(): string | null {
   return candidates.find((c) => existsSync(c)) ?? null
 }
 
-function readLooks(server: string): Promise<RemoteLook[] | null> {
+/**
+ * client.js 옆의 환경 저장소 실행 모듈(out/shared/remote-runtime/host-store/runtime-environment-store-execution.js).
+ * 1.4.287 이전 Orca 에는 없다(그때는 인라인 전환 없이 그대로 된다).
+ */
+export function orcaEnvironmentStoreModule(client: string): string | null {
+  const f = join(dirname(client), '..', '..', 'shared', 'remote-runtime', 'host-store', 'runtime-environment-store-execution.js')
+  return existsSync(f) ? f : null
+}
+
+/** 다른 PC 봇 얼굴을 읽는다. client 는 시험에서 가짜 모듈을 넘길 때만 준다. */
+export function readLooks(server: string, client: string | null = orcaCliClientModule()): Promise<RemoteLook[] | null> {
   if (process.env.ORCA_INBOX_CLI === 'off') return Promise.resolve(null)
-  const client = orcaCliClientModule()
   if (!client) {
     lastCliError = 'looks: Orca CLI 클라이언트 모듈을 찾지 못함'
     return Promise.resolve(null)
   }
-  const env = { ...cliEnv(), ELECTRON_RUN_AS_NODE: '1', ORCA_INBOX_LOOK: JSON.stringify({ client, server }) }
+  const store = orcaEnvironmentStoreModule(client)
+  const env = { ...cliEnv(), ELECTRON_RUN_AS_NODE: '1', ORCA_INBOX_LOOK: JSON.stringify({ client, store, server }) }
   return new Promise((resolve) => {
     execFile(
       process.execPath,

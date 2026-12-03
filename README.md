@@ -89,7 +89,8 @@ Orca shows this list when you approve the plugin.
 - `agent:read`: hear when a bot chat's status changes, to refresh quickly.
 - `workspace:read` / `workspace:write`: find a bot's home workspace and open it when you click an
   item.
-- `storage:own`: keep the list (latest 200) and the ids of messages you removed.
+- `storage:own`: keep the list (latest 200; questions you have not answered are never dropped),
+  the ids of messages you removed, and the last known names and faces of bots on paired PCs.
 
 What the worker actually does:
 
@@ -98,8 +99,10 @@ What the worker actually does:
   for paired PCs).
 - Reads bot names and avatars from `%USERPROFILE%\.orca\bots\*\bot.json`.
 - For bots on paired PCs, it loads Orca's own runtime client from the Orca installation to read
-  their avatars (`bots.list`, `bots.avatar.read`), because the CLI has no command for that. If an
-  Orca update moves that file, those bots show their initials.
+  their avatars (`bots.list`, `bots.avatar.read`), because the CLI has no command for that. Like the
+  Orca CLI, it runs the environment store inline (needed from Orca 1.4.287). The last faces it got are
+  kept, so they stay while that PC is off. If an Orca update moves those files, bots that were never
+  read show their initials.
 - Serves the list to the widget on `127.0.0.1` only, on a port from 47823, with a random token
   written to `%LOCALAPPDATA%\OrcaInbox\endpoint.json`. Nothing is sent anywhere else, and there is
   no tracking or telemetry.

@@ -32,7 +32,7 @@ public sealed class NoticeRow
     public bool HasAvatar => Avatar != null;
     public string Initial { get; }
     public string Who { get; }
-    /// <summary>다른 PC 봇이면 "· 다른PC". 이 PC 봇이면 빈 값.</summary>
+    /// <summary>다른 PC 봇이면 "· <서버 이름>". 이 PC 봇이면 빈 값.</summary>
     public string ServerText { get; }
     public bool IsRemote => ServerText.Length > 0;
     public string KindLabel { get; }
