@@ -88,8 +88,11 @@ export type BotReader = {
   localBots(): BotInfo[]
   needsYou(bot: BotInfo): Promise<NeedsYouItem[] | null>
   chats(bot: BotInfo): Promise<BotChat[] | null>
-  /** chat id -> 상태와 봇 홈 목록. 읽지 못하면 null. */
-  chatPanes(): Promise<PaneView | null>
+  /**
+   * chat id -> 상태와 봇 홈 목록. 읽지 못하면 null. server 를 주면 그 페어링된 PC 에서 읽는다
+   * (그 PC 자신이 보는 안 읽음 — 그 PC 에서 채팅을 읽었는지).
+   */
+  chatPanes(server?: string): Promise<PaneView | null>
   /** 다른 PC 봇들의 얼굴(avatar 값과 올린 사진). 못 읽으면 null. */
   looks(server: string): Promise<RemoteLook[] | null>
 }
@@ -398,8 +401,11 @@ export function cliReader(root = botsRoot()): BotReader {
       const r = await runCli<{ chats?: BotChat[] }>(['bot', 'chats', '--bot', bot.name, ...onServer(bot)], timeoutFor(bot))
       return r ? (r.chats ?? []) : null
     },
-    async chatPanes() {
-      const r = await runCli<PsResult>(['worktree', 'ps', '--since', '7d'])
+    async chatPanes(server) {
+      const r = await runCli<PsResult>(
+        ['worktree', 'ps', '--since', '7d', ...(server ? ['--environment', server] : [])],
+        server ? REMOTE_CLI_TIMEOUT_MS : LOCAL_CLI_TIMEOUT_MS
+      )
       return r ? parsePs(r) : null
     },
     looks: (server) => readLooks(server)

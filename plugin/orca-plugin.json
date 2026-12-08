@@ -3,8 +3,8 @@
   "manifestVersion": 2,
   "id": "bot-bell",
   "name": "Bot Bell",
-  "version": "0.4.1",
-  "description": "A desktop bell for your Orca bots (Korean: 봇 알림함). Collects the questions your bots wait on you for and the messages they send, including bots on paired PCs, and serves them to a floating Windows bell widget. Without the widget, the count shows in the status bar.",
+  "version": "0.5.0",
+  "description": "A desktop bell for your Orca bots. Collects the questions your bots wait on you for and the messages they send, including bots on paired PCs, and serves them to a floating Windows bell widget. Without the widget, the count shows in the status bar. Languages: English and Korean (follows the Windows display language).",
   "author": {
     "name": "mhkang25",
     "url": "https://github.com/mhkang25"
@@ -13,6 +13,24 @@
   "homepage": "https://github.com/mhkang25/orca-bot-bell",
   "license": "MIT",
   "icon": "assets/icon.png",
+  "cover": {
+    "path": "assets/cover.png",
+    "alt": "Bot Bell widget list with a bot question, messages from bots on this PC and on paired PCs, and the bell with an unread badge"
+  },
+  "screenshots": [
+    {
+      "path": "assets/screenshots/en.png",
+      "alt": "Bot Bell list in English with a question that needs an answer and messages from bots on paired PCs, plus the Bot Bell item in the Orca status bar",
+      "caption": "English, white style",
+      "theme": "light"
+    },
+    {
+      "path": "assets/screenshots/ko.png",
+      "alt": "The same Bot Bell list in Korean with the black style",
+      "caption": "Korean, black style",
+      "theme": "dark"
+    }
+  ],
   "engines": {
     "orca": ">=1.4.259"
   },

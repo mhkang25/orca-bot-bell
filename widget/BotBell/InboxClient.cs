@@ -31,6 +31,13 @@ public sealed class InboxState
     public List<Notice> Items { get; set; } = new();
     /// <summary>봇 열쇠 -> 얼굴 버전(0.3.4). 바뀌면 받아 둔 얼굴을 버리고 다시 받는다. 예전 플러그인이면 비어 있다.</summary>
     public Dictionary<string, string>? Faces { get; set; }
+    /// <summary>플러그인 설정(0.5.0). 예전 플러그인이면 null.</summary>
+    public InboxSettings? Settings { get; set; }
+}
+
+public sealed class InboxSettings
+{
+    public bool AutoClearRead { get; set; } = true;
 }
 
 /// <summary>
@@ -67,6 +74,8 @@ public sealed class InboxClient : IDisposable
         return await SendAsync<InboxState>(HttpMethod.Post, "/api/clear", new { })
             ?? await SendAsync<InboxState>(HttpMethod.Post, "/api/markAll", new { });
     }
+    /// <summary>'읽은 채팅 알림 자동 지우기' 켜기/끄기(0.5.0).</summary>
+    public Task<InboxState?> SetAutoClearAsync(bool on) => SendAsync<InboxState>(HttpMethod.Post, "/api/settings", new { autoClearRead = on });
     public Task<InboxState?> RefreshAsync() => SendAsync<InboxState>(HttpMethod.Post, "/api/refresh", new { });
 
     /// <summary>Orca 가 그 봇 채팅(작업공간)을 연다. 메시지는 목록에서 지우고, 질문은 읽음 처리한다.</summary>

@@ -2,16 +2,21 @@
 
 [한국어](README.ko.md)
 
+![Bot Bell list with a question and messages from bots on this PC and on paired PCs](plugin/assets/screenshots/en.png)
+
 A desktop bell for your [Orca](https://github.com/stablyai/orca) bots. Bot Bell collects two
 things and puts them on a small bell that floats over any window on your Windows desktop:
 
 | Kind | When it appears | When it goes away |
 | --- | --- | --- |
 | **Question** | A bot item is in *Needs you* with a question for you | By itself, once you answer and the item leaves *Needs you*. It always counts on the badge. |
-| **Message** | A bot finished saying something in a chat (Home or another) that you have not opened yet: morning briefings, mail alerts, reports | When you click it (Orca opens that chat), press its bin, or use *Clear all messages* |
+| **Message** | A bot finished saying something in a chat (Home or another) that you have not opened yet: morning briefings, mail alerts, reports | When you read that chat in Orca (on by default), click it (Orca opens the bot's Home chat), press its bin, or use *Clear all messages* |
 
 Bots on other PCs paired with this Orca are included; their name gets a small `· <PC name>`.
 Ordinary agents in workspaces (not bots) are not collected.
+
+Languages: English and Korean. The widget follows the Windows display language; see
+[Language](#language).
 
 It comes in two parts:
 
@@ -68,8 +73,10 @@ bar item stays hidden.
 - Click the bell to open the list. Filters: All, Questions, Messages.
 - Click a question: Orca opens that bot's home chat (`orca://bot/<id>`). The question stays until
   you answer it.
-- Click a message: Orca opens that bot's chat and the message leaves the list. The bin removes it
-  without opening.
+- Click a message: Orca opens that bot's Home chat the same way, also for bots on paired PCs, and
+  the message leaves the list. The bin removes it without opening.
+- *Auto-remove messages once read* (right-click menu, on by default): when you read a chat in Orca,
+  its messages leave the list by themselves. Questions stay until you answer them.
 - *Clear all messages* (list header or right-click menu) removes every message and keeps the
   questions.
 - New items fly into the bell as the bot's face (or a letter). While something is waiting, the
@@ -77,8 +84,19 @@ bar item stays hidden.
   `0` turns it off).
 - Right-click menu: bell style and list style (white or black), new item animation (bot face or
   letter), reset position, quit.
-- The widget follows the Windows display language: Korean when it is Korean, English otherwise.
-  `BOTBELL_LANG=en` or `BOTBELL_LANG=ko` forces one.
+
+## Language
+
+Bot Bell comes in English and Korean.
+
+- The widget (bell, list, menus, buttons, tooltips) picks its language once when it starts:
+  1. `BOTBELL_LANG` environment variable, if set: a value starting with `ko` means Korean, anything
+     else English.
+  2. Otherwise the Windows display language: Korean when it is Korean, English for every other
+     language.
+- Orca's own language setting is not read; set `BOTBELL_LANG` if you want the widget to differ from
+  Windows.
+- What the plugin shows inside Orca (status bar item, its tooltip, the catalog page) is English.
 
 ## What it can do
 
@@ -89,8 +107,9 @@ Orca shows this list when you approve the plugin.
 - `agent:read`: hear when a bot chat's status changes, to refresh quickly.
 - `workspace:read` / `workspace:write`: find a bot's home workspace and open it when you click an
   item.
-- `storage:own`: keep the list (latest 200; questions you have not answered are never dropped),
-  the ids of messages you removed, and the last known names and faces of bots on paired PCs.
+- `storage:own`: keep the list (latest 300; questions you have not answered are never dropped),
+  the ids of messages you removed, the last known names and faces of bots on paired PCs, and the
+  *Auto-remove messages once read* setting.
 
 What the worker actually does:
 
@@ -142,6 +161,23 @@ powershell -ExecutionPolicy Bypass -File widget\make_release_zip.ps1 -OutDir <fo
 The bot pictures in `plugin/assets/` come from Orca's own avatar art (MIT); see
 [plugin/THIRD_PARTY_NOTICES.md](plugin/THIRD_PARTY_NOTICES.md). `plugin/tools/make_faces.py`
 regenerates them from an Orca installation when Orca adds new mascots or outfits.
+
+## Changes
+
+### 0.5.0
+
+- Clicking a message now opens the bot's Home chat (`orca://bot/<id>`) like a question does,
+  including bots on paired PCs.
+- *Auto-remove messages once read* (on by default): messages leave the list once you read that
+  chat in Orca, on this PC or on the paired PC. Turn it off in the right-click menu.
+- The list keeps the latest 300 items (was 200). Unanswered questions are never dropped.
+- Catalog icon, cover and screenshots; supported languages written down (English, Korean).
+- The `· <PC name>` label is readable in the black list style.
+
+### 0.4.1
+
+- Faces of bots on paired PCs with Orca 1.4.287, faces kept while a PC is off, fewer repeated
+  log lines, unanswered questions kept at the list limit.
 
 ## License
 

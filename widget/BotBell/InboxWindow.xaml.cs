@@ -236,18 +236,28 @@ public partial class InboxWindow : Window
         BringOrcaToFront();
         // Orca 가 앞으로 나오며 잠깐 '항상 위'가 되어도 종이 가려지지 않게 3초 동안 종을 계속 맨 위로
         _bell.KeepOnTop(TimeSpan.FromSeconds(3));
-        // 다른 PC 봇은 딥링크가 그 PC 봇을 가리킨다는 보장이 없어, 플러그인이 그 PC 작업공간을 열게 한다
-        if (row.NeedsAnswer && row.IsRemote == false && OpenBotHome(row.Notice.BotId))
+        // 질문·메시지 모두 Orca 딥링크 orca://bot/<봇 id> 로 그 봇의 Home 채팅을 연다(0.5.0).
+        // Orca 는 이 PC 와 페어링된 PC 들의 봇 목록에서 id 를 찾아 열므로 다른 PC 봇도 된다
+        // (0.4.x 는 메시지와 다른 PC 봇을 플러그인의 workspace.open 으로 열었는데 workspaceId 가 없으면 안 열렸다).
+        if (OpenBotHome(RawBotId(row.Notice.BotId)))
         {
-            // 질문: Orca 딥링크로 그 봇의 홈을 연다(사이드바 '홈' 탭에 봇 작업 목록과 Needs you 항목이 보인다).
-            // 질문은 답이 달릴 때까지 그대로 두므로 플러그인에 읽음 처리를 보내지 않는다.
+            // 질문은 답이 달릴 때까지 그대로 둔다. 메시지는 읽은 것으로 보고 목록에서 지운다
             Hide();
+            if (row.NeedsAnswer == false) Redraw(await _bell.Client.RemoveAsync(row.Notice.Id));
             return;
         }
-        // 메시지: 플러그인이 workspace.open 으로 이동하고 목록에서 지운다
+        // 딥링크를 못 쓰면(봇 id 없음 등) 예전처럼 플러그인이 workspace.open 으로 이동하고 메시지는 지운다
         await _bell.Client.OpenAsync(row.Notice.Id);
         Hide();
         await _bell.PollAsync();
+    }
+
+    /// <summary>알림의 봇 열쇠에서 Orca 봇 id. 다른 PC 봇은 '&lt;봇 id&gt;@&lt;서버&gt;' 이므로 앞부분만.</summary>
+    public static string? RawBotId(string? botKey)
+    {
+        if (string.IsNullOrEmpty(botKey)) return null;
+        var at = botKey.IndexOf('@');
+        return at > 0 ? botKey.Substring(0, at) : botKey;
     }
 
     /// <summary>

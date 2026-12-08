@@ -172,6 +172,9 @@ public partial class BellWindow : Window
         {
             BellIcon.SetResourceReference(Shape.StrokeProperty, "BellIcon");
             ShowUnread(state);
+            // 예전 플러그인(설정 없음)이면 메뉴를 흐리게
+            AutoClearItem.IsEnabled = state.Settings != null;
+            AutoClearItem.IsChecked = state.Settings?.AutoClearRead ?? false;
             ToolTip = L.Unread(state.Unread);
         }
         _inbox?.Render(state);
@@ -415,6 +418,9 @@ public partial class BellWindow : Window
         }
         Apply(await _client.ClearMessagesAsync());
     }
+
+    /// <summary>'읽은 채팅 알림 자동 지우기'. 설정은 플러그인 저장소에 남는다(0.5.0).</summary>
+    private async void OnAutoClearMenu(object sender, RoutedEventArgs e) => Apply(await _client.SetAutoClearAsync(AutoClearItem.IsChecked));
 
     private void OnResetPosition(object sender, RoutedEventArgs e)
     {

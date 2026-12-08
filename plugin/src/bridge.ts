@@ -7,6 +7,7 @@
 // POST /api/remove    { id }       -> state
 // POST /api/clear                  -> state (메시지 전부 지우기, 질문은 남김. 0.3.1 위젯의 /api/markAll 도 같은 뜻)
 // POST /api/refresh                -> state (봇들을 지금 다시 읽음)
+// POST /api/settings  { autoClearRead } -> state (0.5.0. state 에도 settings 가 실린다)
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
@@ -25,6 +26,8 @@ export type BridgeTarget = {
   avatarPngFor(botId: string): Buffer | null
   /** 봇 열쇠 -> 얼굴 버전. 바뀌면 위젯이 얼굴을 다시 받는다. */
   faces?(): Record<string, string>
+  readonly settings?: { autoClearRead: boolean }
+  setSettings?(patch: { autoClearRead?: boolean }): Promise<unknown>
 }
 
 export type Bridge = { port: number; token: string; file: string; close(): Promise<void> }
@@ -116,7 +119,7 @@ export async function startBridge(
   }
 
   const token = randomBytes(24).toString('hex')
-  const state = () => ({ rev: target.rev, unread: unreadCount(target.items), items: target.items, faces: target.faces?.() ?? {} })
+  const state = () => ({ rev: target.rev, unread: unreadCount(target.items), items: target.items, faces: target.faces?.() ?? {}, settings: target.settings ?? null })
 
   const server = createServer(async (req, res) => {
     try {
@@ -144,6 +147,9 @@ export async function startBridge(
         case '/api/clear':
         case '/api/markAll':
           await target.clearMessages()
+          return send(res, 200, state())
+        case '/api/settings':
+          if (typeof b.autoClearRead === 'boolean') await target.setSettings?.({ autoClearRead: b.autoClearRead })
           return send(res, 200, state())
         case '/api/refresh':
           await target.sync()

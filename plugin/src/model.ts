@@ -38,11 +38,14 @@ export type Notice = {
 /** 워커가 위젯에 내주는 목록. */
 export type InboxState = { items: Notice[] }
 
+/** 사용자 설정(위젯 오른쪽 클릭 메뉴에서 바꾼다). */
+export type InboxSettings = { autoClearRead: boolean }
+
 /**
- * 목록 상한. 넘치면 오래된 메시지부터 지운다. 답하지 않은 질문은 세기는 하되 지우지 않는다
- * (0.4.0 까지는 최신 200개만 남겨 오래된 미해결 질문도 잘려 나갔다).
+ * 목록 상한(0.5.0 에서 200 -> 300). 넘치면 오래된 메시지부터 지운다. 답하지 않은 질문은 세기는 하되
+ * 지우지 않는다(질문만으로 넘쳐도 다 남긴다. 0.4.0 까지는 최신 개수만 남겨 오래된 미해결 질문도 잘려 나갔다).
  */
-export const MAX_NOTICES = 200
+export const MAX_NOTICES = 300
 export const BODY_MAX = 600
 
 /** 답이나 확인이 필요한가. 질문은 답이 달릴 때까지 늘 그렇다. */

@@ -44,7 +44,7 @@ test('질문은 지우기로 바뀌지 않고, 메시지는 지우면 없어진�
   )
 })
 
-test('같은 id 는 한 번만, 최신이 앞, 최근 200개만', () => {
+test('같은 id 는 한 번만, 최신이 앞, 최근 MAX_NOTICES 개만', () => {
   let items: Notice[] = []
   for (let i = 0; i < MAX_NOTICES + 5; i++) items = add(items, n(String(i), 'message', i))
   items = add(items, n('100', 'message', 999))

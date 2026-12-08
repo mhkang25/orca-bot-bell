@@ -18,6 +18,8 @@
                     <Path Style="{StaticResource MenuIcon}" Data="M3,6 L21,6 M8,6 L8,4 L16,4 L16,6 M19,6 L18,20 L6,20 L5,6"/>
                 </MenuItem.Icon>
             </MenuItem>
+            <MenuItem x:Name="AutoClearItem" Header="{x:Static local:L.AutoClear}" IsCheckable="True" Click="OnAutoClearMenu"
+                      ToolTip="{x:Static local:L.AutoClearTip}"/>
             <MenuItem Header="{x:Static local:L.ResetPosition}" Click="OnResetPosition">
                 <MenuItem.Icon>
                     <Path Style="{StaticResource MenuIcon}" Data="M3,12 A9,9 0 1 0 6,5.3 M3,3 L3,9 L9,9"/>

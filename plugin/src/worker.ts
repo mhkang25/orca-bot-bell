@@ -12,6 +12,7 @@ import {
   remove,
   sanitize,
   unreadCount,
+  type InboxSettings,
   type InboxState,
   type Notice
 } from './model'
@@ -38,6 +39,8 @@ import {
 /** 한 번 동기화 때 읽은 봇 정보. */
 type BotSnapshot = {
   panes: Map<string, ChatPane> | null
+  /** 서버 -> 그 PC 자신이 보는 채팅 상태(그 PC 에서 읽었는지). 못 읽은 서버는 없다. */
+  remotePanes: Map<string, Map<string, ChatPane>>
   perBot: { bot: BotInfo; items: NeedsYouItem[] | null; chats: BotChat[] | null; workspaceId: string | null }[]
 }
 
@@ -130,6 +133,7 @@ export class LateReads {
 
 const ITEMS_KEY = 'items.v2'
 const SEEN_KEY = 'seenMessages.v2'
+const SETTINGS_KEY = 'settings.v1'
 /**
  * 다른 PC 봇 목록과 마지막으로 받은 얼굴(0.3.8). 워커가 다시 뜬 뒤(Orca 업데이트 등) 그 PC 가 꺼져 있거나
  * 얼굴 읽기가 실패해도 이미 있는 알림에 얼굴이 남게 한다.
@@ -137,7 +141,7 @@ const SEEN_KEY = 'seenMessages.v2'
 const REMOTE_KEY = 'remote.v1'
 const STATUS_ID = 'inbox-unread'
 const SYNC_EVERY_MS = 45_000
-const MAX_SEEN = 500
+const MAX_SEEN = 1000
 const QUESTION_NEAR_MS = 10 * 60_000
 
 export class Inbox {
@@ -175,8 +179,13 @@ export class Inbox {
     private readonly lookTimes = { ttl: LOOK_TTL_MS, retry: LOOK_RETRY_MS, miss: LOOK_MISS_MS }
   ) {}
 
+  /** 사용자 설정. autoClearRead: Orca 에서 그 채팅을 읽으면 그 채팅의 메시지 알림을 지운다(기본 켬, 0.5.0). */
+  settings: InboxSettings = { autoClearRead: true }
+
   async load(): Promise<void> {
     this.items = sanitize(await this.orca.storage.get(ITEMS_KEY))
+    const saved = (await this.orca.storage.get(SETTINGS_KEY)) as Partial<InboxSettings> | null | undefined
+    if (saved && typeof saved.autoClearRead === 'boolean') this.settings = { ...this.settings, autoClearRead: saved.autoClearRead }
     const seen = await this.orca.storage.get(SEEN_KEY)
     this.seen = Array.isArray(seen) ? seen.filter((x): x is string => typeof x === 'string') : []
     this.loadRemote(await this.orca.storage.get(REMOTE_KEY))
@@ -242,6 +251,15 @@ export class Inbox {
 
   state(): InboxState {
     return { items: this.items }
+  }
+
+  /** 설정을 바꾸고 남긴다. 자동 지우기를 켜면 다음 동기화 때 바로 반영된다. */
+  async setSettings(patch: Partial<InboxSettings>): Promise<InboxSettings> {
+    if (typeof patch.autoClearRead === 'boolean') this.settings = { ...this.settings, autoClearRead: patch.autoClearRead }
+    await this.orca.storage.set(SETTINGS_KEY, this.settings)
+    this.rev++
+    if (this.settings.autoClearRead) this.scheduleSync(0)
+    return this.settings
   }
 
   /** 목록을 바꾸는 일은 하나씩 차례로 한다. */
@@ -458,13 +476,31 @@ export class Inbox {
       this.readRemoteBots().then((remote) => Promise.all(remote.map(async (bot) => ({ bot, ...(await this.readRemote(bot)) }))))
     ])
     const homes = view?.homes ?? []
-    const perBot = await Promise.all(
-      [...localReads, ...remoteReads].map(async (r) => ({ ...r, workspaceId: await this.workspaceOf(r.bot, homes) }))
-    )
-    return { panes: view?.panes ?? null, perBot }
+    const [perBot, remotePanes] = await Promise.all([
+      Promise.all([...localReads, ...remoteReads].map(async (r) => ({ ...r, workspaceId: await this.workspaceOf(r.bot, homes) }))),
+      this.readRemotePanes(remoteReads.map((r) => r.bot))
+    ])
+    return { panes: view?.panes ?? null, remotePanes, perBot }
   }
 
-  private async merge({ panes, perBot }: BotSnapshot): Promise<InboxState> {
+  /**
+   * 다른 PC 마다 그 PC 자신이 보는 채팅 상태(orca worktree ps --environment <서버>). 자동 지우기가 꺼져 있으면 읽지 않는다.
+   * 늦거나 못 읽은 PC 는 빼 둔다(그 PC 봇 메시지는 이 PC 에서 읽었는지만 본다).
+   */
+  private async readRemotePanes(bots: readonly BotInfo[]): Promise<Map<string, Map<string, ChatPane>>> {
+    const out = new Map<string, Map<string, ChatPane>>()
+    if (!this.settings.autoClearRead) return out
+    const servers = [...new Set(bots.map((b) => b.server).filter((x): x is string => !!x))]
+    await Promise.all(
+      servers.map(async (server) => {
+        const r = await this.late.get(`ps:${server}`, () => this.reader.chatPanes(server), this.remoteWaitMs)
+        if (r?.value) out.set(server, r.value.panes)
+      })
+    )
+    return out
+  }
+
+  private async merge({ panes, remotePanes, perBot }: BotSnapshot): Promise<InboxState> {
     {
       let next = [...this.items]
       const listedBots = new Set<string>()
@@ -552,6 +588,18 @@ export class Inbox {
       const keep = new Set(openQuestions)
       for (const n of next) if (n.kind === 'question' && (!n.botId || !listedBots.has(n.botId))) keep.add(n.id)
       next = dropAnswered(next, keep)
+
+      // Orca 에서 그 채팅을 읽었으면(안 읽음이 풀림) 그 채팅의 메시지 알림을 지운다(0.5.0, 설정으로 끌 수 있음).
+      // 다른 PC 봇은 이 PC 에서 읽었거나 그 PC 에서 읽었으면 지운다. 상태를 모르는 채팅은 그대로 둔다.
+      if (this.settings.autoClearRead) {
+        const isRead = (p: ChatPane | undefined) => !!p && p.listed && !p.unread
+        next = next.filter((n) => {
+          if (n.kind !== 'message' || !n.chatId) return true
+          const read = isRead(panes?.get(n.chatId) ?? undefined) || (!!n.server && isRead(remotePanes.get(n.server)?.get(n.chatId)))
+          if (read && !this.seen.includes(n.id)) this.seen.push(n.id)
+          return !read
+        })
+      }
 
       if (this.seen.length !== seenBefore) {
         this.seen = this.seen.slice(-MAX_SEEN)

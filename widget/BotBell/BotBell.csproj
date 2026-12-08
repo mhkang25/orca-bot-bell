@@ -9,6 +9,7 @@
     <AssemblyName>BotBell</AssemblyName>
     <RootNamespace>BotBell</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>BotBell.ico</ApplicationIcon>
   </PropertyGroup>
 
 </Project>

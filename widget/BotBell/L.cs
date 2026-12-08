@@ -20,6 +20,9 @@ public static class L
     public static string ClearAll => T("알림 모두 지우기", "Clear all messages");
     public static string ClearTip => T("봇이 보낸 알림을 모두 지웁니다. 질문은 답할 때까지 남습니다.",
         "Clears every message from your bots. Questions stay until you answer them.");
+    public static string AutoClear => T("읽은 채팅 알림 자동 지우기", "Auto-remove messages once read");
+    public static string AutoClearTip => T("Orca 에서 그 채팅을 읽으면 그 채팅의 메시지 알림을 지웁니다. 질문은 답할 때까지 남습니다.",
+        "When you read a chat in Orca, its messages leave the list. Questions stay until you answer them.");
     public static string ResetPosition => T("위치 초기화", "Reset position");
     public static string BellStyle => T("종 아이콘 스타일", "Bell style");
     public static string ListStyle => T("알림 목록 창 스타일", "List style");
@@ -50,8 +53,8 @@ public static class L
     public static string KindQuestion => T("질문", "Question");
     public static string KindMessage => T("알림", "Message");
     public static string Bot => T("봇", "Bot");
-    public static string OpenQuestionHint => T("봇 채팅으로 이동 (답하면 저절로 사라집니다)", "Go to the bot chat (it disappears once you answer)");
-    public static string OpenMessageHint => T("봇 채팅으로 이동 (읽고 목록에서 지웁니다)", "Go to the bot chat (read and remove from the list)");
+    public static string OpenQuestionHint => T("그 봇의 Home 채팅으로 이동 (답하면 저절로 사라집니다)", "Go to the bot's Home chat (it disappears once you answer)");
+    public static string OpenMessageHint => T("그 봇의 Home 채팅으로 이동 (읽고 목록에서 지웁니다)", "Go to the bot's Home chat (read and remove from the list)");
     public static string JustNow => T("방금", "just now");
     public static string MinutesAgo(int n) => Ko ? $"{n}분 전" : $"{n} min ago";
     public static string HoursAgo(int n) => Ko ? $"{n}시간 전" : $"{n} h ago";
