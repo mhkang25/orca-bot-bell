@@ -1,4 +1,5 @@
-﻿using System.Runtime.InteropServices;
+﻿﻿using System.Runtime.InteropServices;
+using Microsoft.Win32;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -36,18 +37,40 @@ public partial class BellWindow : Window
     /// <summary>날아올 차례를 기다리는 새 알림(봇 id, 닿을 때 배지에 보일 숫자).</summary>
     private readonly Queue<(string? BotId, int Count)> _arrivals = new();
     private bool _flying;
+    /// <summary>종 창은 늘 64x64 DIP(배율이 바뀌어도).</summary>
+    private readonly FixedDipSize _size;
+    /// <summary>화면·세션이 바뀐 뒤 자리와 크기를 다시 맞추는 예약(바뀐 직후와, 화면 구성이 자리 잡은 뒤에 한 번 더).</summary>
+    private readonly DispatcherTimer _recheck = new() { Interval = TimeSpan.FromSeconds(1.5) };
+    private int _recheckLeft;
+    /// <summary>끌어 옮기는 중. 그동안 배율이 다른 모니터로 넘어가도 자리를 되돌리지 않는다.</summary>
+    private bool _dragging;
 
     public BellWindow()
     {
         InitializeComponent();
+        _size = new FixedDipSize(this, 64, 64);
         _settings.Load();
         ApplyThemes();
         // 위치는 창 핸들이 생긴 뒤 장치 픽셀로 놓는다(종이 있던 모니터·배율 그대로)
-        SourceInitialized += (_, _) => PlaceAtSavedPosition();
+        SourceInitialized += (_, _) =>
+        {
+            PlaceAtSavedPosition();
+            HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(WatchDisplay);
+        };
+        // 원격 데스크톱 접속·해제, 잠금 풀기, 해상도·배율·모니터 구성이 바뀌면 크기와 자리를 다시 맞춘다
+        SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
+        SystemEvents.SessionSwitch += OnSessionSwitch;
+        _recheck.Tick += (_, _) =>
+        {
+            Recheck();
+            if (--_recheckLeft <= 0) _recheck.Stop();
+        };
         _poll.Tick += async (_, _) =>
         {
             // 다른 프로그램이 잠깐 '항상 위'로 올라왔다 내려가도 종이 그 아래에 남지 않게 2초마다 다시 올린다
             RaiseTopmost();
+            // 알림 없이 크기가 바뀌었거나 화면 밖에 남았으면 바로잡는다
+            if (_size.IsRight() == false || _screen.IsOnAnyMonitor(this) == false || (_inbox != null && _inbox.IsVisible && _inbox.SizeIsRight() == false)) Recheck();
             await PollAsync();
         };
         _keepOnTop.Tick += (_, _) =>
@@ -114,8 +137,57 @@ public partial class BellWindow : Window
                 }
             }
         };
-        Closed += (_, _) => _client.Dispose();
+        Closed += (_, _) =>
+        {
+            SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
+            SystemEvents.SessionSwitch -= OnSessionSwitch;
+            _client.Dispose();
+        };
     }
+
+    private void OnDisplayChanged(object? sender, EventArgs e) => ScheduleRecheck();
+
+    private void OnSessionSwitch(object? sender, SessionSwitchEventArgs e) => ScheduleRecheck();
+
+    /// <summary>배율(WM_DPICHANGED)·해상도(WM_DISPLAYCHANGE)가 바뀌면 다시 맞춘다. WPF 처리는 막지 않는다.</summary>
+    private IntPtr WatchDisplay(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg is WmDpiChanged or WmDisplayChange) ScheduleRecheck();
+        return IntPtr.Zero;
+    }
+
+    /// <summary>SystemEvents 는 다른 스레드에서 올 수 있다 — UI 스레드로 넘겨 지금 한 번, 1.5초·3초 뒤에 한 번씩 더 맞춘다.</summary>
+    private void ScheduleRecheck()
+    {
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            Recheck();
+            _recheckLeft = 2;
+            _recheck.Stop();
+            _recheck.Start();
+        }));
+    }
+
+    /// <summary>
+    /// 종을 64 DIP 크기로 되돌리고, 저장된 자리(그 모니터가 없으면 기본 자리)에 놓는다. 위치는 저장하지 않는다 —
+    /// 원격 접속 동안 다른 자리로 옮겨졌다가도 돌아오면 원래 자리로 간다. 열린 목록도 크기·자리를 맞춘다.
+    /// </summary>
+    private void Recheck()
+    {
+        if (new WindowInteropHelper(this).Handle == IntPtr.Zero) return;
+        // 끌어 옮기는 중이면(배율이 다른 모니터로 넘어가며 WM_DPICHANGED 가 온다) 놓은 뒤 저장된 자리로 맞춘다
+        if (_dragging) return;
+        _size.Restore();
+        PlaceAtSavedPosition();
+        if (_inbox != null && _inbox.IsVisible)
+        {
+            _inbox.FixSize();
+            _inbox.PlaceNear(this);
+        }
+    }
+
+    private const int WmDisplayChange = 0x007E;
+    private const int WmDpiChanged = 0x02E0;
 
     public InboxClient Client => _client;
     public ScreenPlacement Screen => _screen;
@@ -166,6 +238,10 @@ public partial class BellWindow : Window
             // 플러그인 워커와 연결이 안 됨 — 회색 종
             BellIcon.SetResourceReference(Shape.StrokeProperty, "BellIconOff");
             Badge.Visibility = Visibility.Collapsed;
+            // 확인용: --demo-badge <숫자> 를 주면 플러그인 없이도 배지를 보인다(배율·크기 시험용)
+            var args = Environment.GetCommandLineArgs();
+            var at = Array.IndexOf(args, "--demo-badge");
+            if (at >= 0 && at + 1 < args.Length && int.TryParse(args[at + 1], out var demo)) ShowQuiet(demo);
             ToolTip = L.NotConnectedTip;
         }
         else
@@ -330,7 +406,7 @@ public partial class BellWindow : Window
 
     /// <summary>
     /// 저장된 자리(장치 픽셀)에 종을 놓는다. 그 자리가 지금 연결된 어느 모니터에도 없으면(모니터를 뺀 경우)
-    /// 주 모니터 작업 영역의 오른쪽 아래로 돌린다.
+    /// 주 모니터 작업 영역의 오른쪽 아래로 돌린다. 해상도가 줄어 일부가 화면 밖이면 그 모니터 안으로 밀어 넣는다.
     /// </summary>
     private void PlaceAtSavedPosition()
     {
@@ -342,6 +418,10 @@ public partial class BellWindow : Window
             if (area != null)
             {
                 _screen.Move(this, x.Value, y.Value);
+                // 그 모니터 배율로 크기를 잰 뒤 작업 영역 안으로
+                var size = _screen.WindowRect(this);
+                var at = _screen.ClampInto(area.Value, x.Value, y.Value, size.Width, size.Height);
+                if (at.X != x.Value || at.Y != y.Value) _screen.Move(this, at.X, at.Y);
                 return;
             }
         }
@@ -371,7 +451,15 @@ public partial class BellWindow : Window
     private void OnMouseDown(object sender, MouseButtonEventArgs e)
     {
         var before = new Point(Left, Top);
-        DragMove();
+        _dragging = true;
+        try
+        {
+            DragMove();
+        }
+        finally
+        {
+            _dragging = false;
+        }
         var moved = Math.Abs(Left - before.X) + Math.Abs(Top - before.Y);
         if (moved > 3)
         {
@@ -643,6 +731,8 @@ public sealed class FlightWindow : Window
         Show();
         // 종이 있는 모니터에 장치 픽셀로 정확히 놓는다
         _screen.MoveAndSize(this, left, top, right - left, bottom - top);
+        // 처음 뜬 모니터와 종이 있는 모니터의 배율이 다르면 옮기는 사이 WPF 가 크기를 다시 잡으므로, 그 뒤에 한 번 더 맞춘다
+        Dispatcher.BeginInvoke(new Action(() => _screen.MoveAndSize(this, left, top, right - left, bottom - top)), DispatcherPriority.Loaded);
 
         var halfW = _flierWidth / 2;
         var halfH = _flierHeight / 2;

@@ -32,11 +32,21 @@ public partial class InboxWindow : Window
     private DateTime _renderedAt = DateTime.MinValue;
     private string _renderedFilter = "";
 
+    /// <summary>목록 창은 늘 400x560 DIP(원격 접속으로 배율이 바뀌어도 줄어든 채 남지 않게).</summary>
+    private readonly FixedDipSize _size;
+
     public InboxWindow(BellWindow bell)
     {
         InitializeComponent();
+        _size = new FixedDipSize(this, 400, 560);
         _bell = bell;
     }
+
+    /// <summary>크기를 400x560 DIP 로 되돌린다.</summary>
+    public void FixSize() => _size.Restore();
+
+    /// <summary>지금 창 크기가 400x560 DIP 그대로인지.</summary>
+    public bool SizeIsRight() => _size.IsRight();
 
     /// <summary>
     /// 종이 있는 모니터의 작업 영역 안에서 종 옆에 연다. 종이 모니터 오른쪽 반에 있으면 왼쪽으로,

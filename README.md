@@ -164,6 +164,15 @@ regenerates them from an Orca installation when Orca adds new mascots or outfits
 
 ## Changes
 
+### 0.5.1
+
+- After a Remote Desktop (MSTSC) session the bell came back smaller, with its circle cut off and no shadow,
+  and after another session it was a black square with the badge over the bell. The list window shrank
+  the same way and cut off its text. The bell and the list now keep their size and shape when the
+  display scale, resolution or session changes.
+- A bell left off screen (a monitor unplugged, a smaller resolution) moves back to its saved spot, or
+  to the default spot when that monitor is gone.
+
 ### 0.5.0
 
 - Clicking a message now opens the bot's Home chat (`orca://bot/<id>`) like a question does,

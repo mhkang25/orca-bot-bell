@@ -38,6 +38,13 @@ public sealed class ScreenPlacement
         return WorkAreaOf(monitor);
     }
 
+    /// <summary>창이 지금 연결된 모니터 중 하나에라도 걸쳐 있는지. 원격 접속·모니터 빼기 뒤 화면 밖에 남았는지 볼 때 쓴다.</summary>
+    public bool IsOnAnyMonitor(Window window)
+    {
+        GetWindowRect(Handle(window), out var r);
+        return MonitorFromRect(ref r, MonitorDefaultToNull) != IntPtr.Zero;
+    }
+
     /// <summary>주 모니터의 작업 영역.</summary>
     public Rect PrimaryWorkArea() => WorkAreaOf(MonitorFromPoint(new PointInt { X = 0, Y = 0 }, MonitorDefaultToPrimary));
 
@@ -99,6 +106,9 @@ public sealed class ScreenPlacement
 
     [DllImport("user32.dll")]
     private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromRect(ref RectInt rect, uint flags);
 
     [DllImport("user32.dll")]
     private static extern IntPtr MonitorFromPoint(PointInt pt, uint flags);

@@ -55,7 +55,9 @@
             </MenuItem>
         </ContextMenu>
     </Window.ContextMenu>
-    <Grid>
+    <!-- 종은 64x64 판에 그리고 창 크기에 맞춰 통째로 늘이고 줄인다. 창 크기가 어떻게 바뀌어도 원·배지 비율이 그대로다 -->
+    <Viewbox Stretch="Uniform">
+    <Grid Width="64" Height="64">
         <Ellipse x:Name="Disc" Width="48" Height="48" Fill="{DynamicResource BellDisc}" Stroke="{DynamicResource BellRim}" StrokeThickness="1"
                  HorizontalAlignment="Center" VerticalAlignment="Center">
             <Ellipse.Effect>
@@ -83,4 +85,5 @@
                        HorizontalAlignment="Center" VerticalAlignment="Center" Text="0"/>
         </Border>
     </Grid>
+    </Viewbox>
 </Window>
