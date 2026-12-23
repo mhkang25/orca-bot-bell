@@ -37,8 +37,7 @@ URL `https://github.com/stablyai/orca-community-plugins.git`, ref `main`).
 터미널에서:
 
 ```sh
-orca plugin install mhkang25.bot-bell --json        # 커뮤니티 카탈로그에서
-orca plugin install mhkang25/orca-bot-bell --json   # 또는 이 저장소에서 바로
+orca plugin install mhkang25.bot-bell --json
 ```
 
 코드를 실행하는 플러그인이라 처음 한 번 승인을 받습니다([할 수 있는 일](#할-수-있는-일) 참고).

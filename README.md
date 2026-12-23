@@ -40,8 +40,7 @@ Or open its page: [Open in Orca](https://orca.dev/plugins/mhkang25.bot-bell?cata
 From a terminal:
 
 ```sh
-orca plugin install mhkang25.bot-bell --json        # from the community catalog
-orca plugin install mhkang25/orca-bot-bell --json   # or straight from this repository
+orca plugin install mhkang25.bot-bell --json
 ```
 
 It runs code, so Orca asks you to approve it once (see [What it can do](#what-it-can-do)).
