@@ -3,7 +3,7 @@
 //
 // GET  /api/state                 -> { rev, unread, items, faces }  (faces: 봇 열쇠 -> 얼굴 버전, 0.3.4)
 // GET  /api/avatar?bot=<botId>    -> 봇 얼굴 PNG
-// POST /api/open      { id }       -> { opened }
+// POST /api/open      { id, chatOnly? } -> { opened, chat }  (chat: 알림을 보낸 채팅을 열었는지. chatOnly 면 작업공간으로 대신 열지 않는다, 0.5.3)
 // POST /api/remove    { id }       -> state
 // POST /api/clear                  -> state (메시지 전부 지우기, 질문은 남김. 0.3.1 위젯의 /api/markAll 도 같은 뜻)
 // POST /api/refresh                -> state (봇들을 지금 다시 읽음)
@@ -18,7 +18,7 @@ import { unreadCount, type Notice } from './model'
 export type BridgeTarget = {
   readonly items: Notice[]
   readonly rev: number
-  open(id: string): Promise<{ opened: boolean }>
+  open(id: string, opts?: { chatOnly?: boolean }): Promise<{ opened: boolean; chat?: boolean }>
   remove(id: string): Promise<unknown>
   clearMessages(): Promise<unknown>
   sync(): Promise<unknown>
@@ -140,7 +140,7 @@ export async function startBridge(
       const id = typeof b.id === 'string' ? b.id : ''
       switch (url.pathname) {
         case '/api/open':
-          return send(res, 200, await target.open(id))
+          return send(res, 200, await target.open(id, { chatOnly: b.chatOnly === true }))
         case '/api/remove':
           await target.remove(id)
           return send(res, 200, state())

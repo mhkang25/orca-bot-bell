@@ -27,6 +27,7 @@ import {
   botKey,
   chatIdOfPane,
   cliReader,
+  openBotChat,
   takeCliError,
   type BotChat,
   type BotHome,
@@ -147,6 +148,8 @@ const MAX_SAID = 1000
 const REMOTE_KEY = 'remote.v1'
 const STATUS_ID = 'inbox-unread'
 const SYNC_EVERY_MS = 45_000
+/** 알림의 채팅이 없어졌는지 확인한 결과를 이만큼 믿는다. */
+const GONE_RECHECK_MS = 10 * 60_000
 const MAX_SEEN = 1000
 const QUESTION_NEAR_MS = 10 * 60_000
 
@@ -156,6 +159,10 @@ export class Inbox {
   private seen: string[] = []
   /** 채팅 열쇠(<서버 접두>채팅 id) -> 마지막으로 알린 말의 해시. */
   private said = new Map<string, string>()
+  /** 열린 채팅 목록에 없던 알림 채팅 -> 닫힌 채팅까지 찾아본 결과. gone 이면 누를 때 CLI(0.5초쯤)를 부르지 않고 바로 Home 으로 간다. */
+  private readonly chatChecks = new Map<string, { at: number; gone: boolean }>()
+  /** 돌고 있는 확인. 시험에서 끝나기를 기다린다. */
+  chatCheck: Promise<void> = Promise.resolve()
   private workspaceRows: WorkspaceRow[] = []
   private workspaceRowsAt = 0
   /** 마지막으로 읽은 다른 PC 봇. 봇 목록을 못 읽을 때(다른 PC 꺼짐 등) 이것으로 둔다. */
@@ -354,11 +361,49 @@ export class Inbox {
   sync(): Promise<InboxState> {
     if (this.syncing) return this.syncing
     this.syncing = this.readBots()
-      .then((snapshot) => this.mutate(() => this.merge(snapshot)))
+      .then(async (snapshot) => {
+        const state = await this.mutate(() => this.merge(snapshot))
+        // 동기화를 기다리게 하지 않는다
+        this.chatCheck = this.checkChats(snapshot).catch((e) => this.orca.log(`채팅 확인 실패: ${String(e)}`))
+        return state
+      })
       .finally(() => {
         this.syncing = null
       })
     return this.syncing
+  }
+
+  /**
+   * 이 PC 봇 알림의 채팅 가운데 열린 목록에도 worktree ps 에도 없는 것이 아예 없어졌는지(닫힌 목록에도 없음) 미리 알아 둔다.
+   * 닫힌 채팅은 다시 열릴 수 있으므로 닫힌 목록까지 보고 정한다. 못 읽었으면 정하지 않는다(누를 때 CLI 가 확인).
+   */
+  private async checkChats({ panes, perBot }: BotSnapshot): Promise<void> {
+    // 한 봇도 채팅이 안 나오면 Orca 가 아직 채팅을 못 읽는 때일 수 있다
+    const local = perBot.filter((r) => !r.bot.server)
+    if (!panes || !local.some((r) => r.chats?.length)) return
+    const now = Date.now()
+    const inUse = new Set(this.items.map((n) => n.chatId))
+    for (const id of this.chatChecks.keys()) if (!inUse.has(id)) this.chatChecks.delete(id)
+    await Promise.all(
+      local.map(async ({ bot, chats }) => {
+        if (!chats) return
+        const open = new Set(chats.map((c) => c.id))
+        const ids = new Set(this.items.filter((n) => !n.server && n.botId === botKey(bot) && n.chatId).map((n) => n.chatId as string))
+        const unsure = [...ids].filter((id) => {
+          if (open.has(id) || panes.has(id)) {
+            this.chatChecks.delete(id)
+            return false
+          }
+          const known = this.chatChecks.get(id)
+          return !known || now - known.at >= GONE_RECHECK_MS
+        })
+        if (unsure.length === 0) return
+        const all = await this.reader.chats(bot, true)
+        if (!all) return
+        const listed = new Set(all.map((c) => c.id))
+        for (const id of unsure) this.chatChecks.set(id, { at: Date.now(), gone: !listed.has(id) })
+      })
+    )
   }
 
   /** 한 봇의 질문과 채팅. */
@@ -674,14 +719,24 @@ export class Inbox {
   }
 
   /**
-   * 그 봇의 작업공간(봇 채팅)을 연다. 메시지는 읽은 것으로 보고 목록에서 지우고,
-   * 질문은 그대로 둔다(답하면 다음 동기화 때 사라진다).
+   * 알림을 보낸 채팅을 연다(이 PC 봇이고 채팅 id 가 있을 때). 못 열면 chatOnly 가 아니면 예전처럼 봇 작업공간을
+   * workspace.open 으로 연다. chatOnly(0.5.3 위젯)는 채팅을 못 열면 바로 { opened: false } 를 돌려주고,
+   * 위젯이 딥링크로 봇 Home(질문이면 이어서 그 항목)을 연다. 메시지는 읽은 것으로 보고 목록에서 지우고, 질문은 그대로 둔다.
    */
-  async open(id: string): Promise<{ opened: boolean }> {
+  async open(id: string, opts: { chatOnly?: boolean; openChat?: (chatId: string, bot: string) => Promise<boolean> } = {}): Promise<{ opened: boolean; chat: boolean }> {
     const n = this.items.find((x) => x.id === id)
-    if (!n) return { opened: false }
-    let opened = false
-    if (n.workspaceId) {
+    if (!n) return { opened: false, chat: false }
+    let chat = false
+    if (n.chatId && n.bot && !n.server) {
+      const startedAt = Date.now()
+      const gone = this.chatChecks.get(n.chatId)?.gone === true
+      if (!gone) chat = await (opts.openChat ?? openBotChat)(n.chatId, n.bot)
+      // 눌렀는데 안 열린다는 말이 있을 때 어디까지 됐는지 보려고 결과를 남긴다(알림 본문은 적지 않는다)
+      const why = chat ? '' : gone ? ' — 없어진 채팅으로 미리 확인됨' : ` — ${takeCliError()}`
+      this.orca.log(`알림 누름: ${n.bot} ${n.itemNumber ? `#${n.itemNumber}` : n.kind} 채팅 ${chat ? '엶' : '못 엶'} (${Date.now() - startedAt}ms)${why}`)
+    }
+    let opened = chat
+    if (!opened && !opts.chatOnly && n.workspaceId) {
       try {
         opened = (await this.orca.host.call('workspace.open', { workspaceId: n.workspaceId })).opened
       } catch (e) {
@@ -689,8 +744,9 @@ export class Inbox {
       }
     }
     // 메시지는 읽은 것으로 보고 지운다. 질문은 답이 달릴 때까지 그대로 둔다
-    if (n.kind === 'message') await this.remove(id)
-    return { opened }
+    // chatOnly 로 못 열었으면 위젯이 Home 을 연 뒤 지우거나 예전 open 으로 다시 부르므로 여기선 남긴다
+    if (n.kind === 'message' && (chat || !opts.chatOnly)) await this.remove(id)
+    return { opened, chat }
   }
 }
 

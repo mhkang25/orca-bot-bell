@@ -14,7 +14,7 @@ process.env.ORCA_INBOX_CLI = 'off'
 
 const seal: BotInfo = { id: 'b2', name: 'Helper Bot', agent: 'claude', avatar: 'mascot:H2', avatarColor: null, dir: 'C:\\bots\\bot-2', server: null, hostId: 'local' }
 
-type World = { items: NeedsYouItem[]; chats: BotChat[]; panes: Map<string, ChatPane> }
+type World = { items: NeedsYouItem[]; chats: BotChat[]; panes: Map<string, ChatPane>; closed?: BotChat[] | null; allReads?: number }
 
 const question = (eventId: string): NeedsYouItem => ({
   uid: 'item-1',
@@ -47,7 +47,11 @@ async function start(world: World, storage?: Record<string, any>) {
     bots: async () => [seal],
     localBots: () => [seal],
     needsYou: async () => world.items,
-    chats: async () => world.chats,
+    chats: async (_bot, all) => {
+      if (!all) return world.chats
+      world.allReads = (world.allReads ?? 0) + 1
+      return world.closed === null ? null : [...world.chats, ...(world.closed ?? [])]
+    },
     chatPanes: async () => ({ panes: world.panes, homes: [] }),
     looks: async () => null
   }
@@ -97,7 +101,7 @@ test('사용자가 안 본 봇 메시지만 알림으로, NO_REPLY·일하는 �
     ['message']
   )
   // 누르면 봇 작업공간을 열고 목록에서 사라진다
-  assert.deepEqual(await inbox.open(s.items[0].id), { opened: true })
+  assert.deepEqual(await inbox.open(s.items[0].id), { opened: true, chat: false })
   assert.deepEqual(host.callsOf('workspace.open').at(-1), { workspaceId: 'folder:seal' })
   s = inbox.state() as S
   assert.equal(s.items.length, 0)
@@ -311,4 +315,66 @@ test('위젯 연결: 토큰이 맞아야 목록을 주고, 휴지통(지우기)�
     await bridge?.close()
     process.env.ORCA_INBOX_BRIDGE = 'off'
   }
+})
+
+test('알림을 누르면 이 PC 봇은 그 채팅을 열고, 못 열면 chatOnly 는 작업공간을 열지 않고 메시지를 남긴다(0.5.3)', async () => {
+  const world: World = { items: [], chats: [homeChat('브리핑 끝', 200)], panes: new Map([['home-1', done()]]) }
+  const { host, worker, inbox } = await start(world)
+  await inbox.sync()
+  world.items = [{ ...question('e1'), lastActivityAt: 900 }]
+  await inbox.sync()
+  const calls: string[] = []
+  const ok = async (chatId: string, bot: string) => (calls.push(`${chatId} ${bot}`), true)
+  const fail = async (chatId: string, bot: string) => (calls.push(`${chatId} ${bot}`), false)
+  const opens = () => host.callsOf('workspace.open').length
+  const before = opens()
+  const msg = inbox.items.find((n) => n.kind === 'message')!
+  // 못 열면 chatOnly: 작업공간도 안 열고 메시지도 남긴다(위젯이 Home 딥링크를 연다)
+  assert.deepEqual(await inbox.open(msg.id, { chatOnly: true, openChat: fail }), { opened: false, chat: false })
+  assert.equal(opens(), before)
+  assert.ok(inbox.items.some((n) => n.id === msg.id))
+  // 열면 메시지는 읽은 것으로 지운다
+  assert.deepEqual(await inbox.open(msg.id, { chatOnly: true, openChat: ok }), { opened: true, chat: true })
+  assert.equal(inbox.items.some((n) => n.id === msg.id), false)
+  assert.equal(opens(), before)
+  // 질문은 그 질문을 남긴 채팅을 열고 남는다
+  const q = inbox.items.find((n) => n.kind === 'question')!
+  assert.deepEqual(await inbox.open(q.id, { chatOnly: true, openChat: ok }), { opened: true, chat: true })
+  assert.ok(inbox.items.some((n) => n.id === q.id))
+  assert.deepEqual(calls, ['home-1 Helper Bot', 'home-1 Helper Bot', 'home-1 Helper Bot'])
+  // 예전 위젯(chatOnly 없음)은 못 열면 예전처럼 작업공간을 연다
+  assert.deepEqual(await inbox.open(q.id, { openChat: fail }), { opened: true, chat: false })
+  assert.equal(opens(), before + 1)
+  await worker.deactivate()
+})
+
+test('없어진 채팅은 미리 확인해 누를 때 CLI 를 부르지 않고, 닫혔거나 모르는 채팅은 부른다(0.5.3)', async () => {
+  const old = { ...question('e1'), chat: { id: 'old-1', kind: 'home', title: 'Home' } }
+  const calls: string[] = []
+  const openChat = async (chatId: string) => (calls.push(chatId), false)
+  const click = async (world: World) => {
+    const { worker, inbox } = await start(world)
+    await inbox.sync()
+    await inbox.chatCheck
+    calls.length = 0
+    const q = inbox.items.find((n) => n.kind === 'question')!
+    const r = await inbox.open(q.id, { chatOnly: true, openChat })
+    assert.deepEqual(r, { opened: false, chat: false })
+    // 다시 동기화해도 확인한 결과를 쓰고 또 읽지 않는다
+    const reads = world.allReads ?? 0
+    await inbox.sync()
+    await inbox.chatCheck
+    if (world.closed !== null) assert.equal(world.allReads ?? 0, reads)
+    await worker.deactivate()
+    return [...calls]
+  }
+  const base = () => ({ items: [old], chats: [homeChat('안녕', 200)], panes: new Map<string, ChatPane>() })
+  // 열린 목록에도 닫힌 목록에도 없음: 바로 Home 으로
+  assert.deepEqual(await click(base()), [])
+  // 닫힌 채팅은 다시 열릴 수 있으니 연다
+  assert.deepEqual(await click({ ...base(), closed: [{ ...homeChat('끝', 100), id: 'old-1', closed: true }] }), ['old-1'])
+  // 닫힌 목록을 못 읽었거나, 채팅이 하나도 안 나오거나, worktree ps 에 보이면 정하지 않고 CLI 에 맡긴다
+  assert.deepEqual(await click({ ...base(), closed: null }), ['old-1'])
+  assert.deepEqual(await click({ ...base(), chats: [] }), ['old-1'])
+  assert.deepEqual(await click({ ...base(), panes: new Map([['old-1', done()]]) }), ['old-1'])
 })

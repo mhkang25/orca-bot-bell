@@ -189,7 +189,12 @@ test('다른 PC 봇의 질문·메시지를 서버 표시와 함께 모으고, �
   assert.equal(remote.calls.filter((c) => c.startsWith('looks')).length, 1)
   // 다른 PC 메시지를 누르면 그 PC 의 작업공간을 열고 이 목록에서만 지운다(다른 PC 에는 아무것도 보내지 않는다)
   const m = s.items.find((n) => n.kind === 'message' && n.server)!
-  assert.deepEqual(await inbox.open(m.id), { opened: true })
+  // 다른 PC 봇은 채팅 열기(orca bot chats open --environment)를 부르지 않는다: --focus 가 그 PC 창을 바꾸고 꺼져 있으면 오래 걸린다
+  let chatOpens = 0
+  assert.deepEqual(await inbox.open(m.id, { chatOnly: true, openChat: async () => (chatOpens++, true) }), { opened: false, chat: false })
+  assert.equal(chatOpens, 0)
+  assert.ok(inbox.items.some((n) => n.id === m.id))
+  assert.deepEqual(await inbox.open(m.id), { opened: true, chat: false })
   assert.deepEqual(host.callsOf('workspace.open').at(-1), { workspaceId: 'folder:1ecdcaec' })
   assert.equal(inbox.items.some((n) => n.id === m.id), false)
   // 질문은 눌러도 남는다

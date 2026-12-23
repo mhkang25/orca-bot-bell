@@ -86,6 +86,16 @@ public sealed class InboxClient : IDisposable
         return result.Opened;
     }
 
+    /// <summary>
+    /// 알림을 보낸 채팅을 연다(0.5.3). 플러그인이 그 채팅을 열었을 때만 true. 다른 PC 봇·채팅 id 없음·실패·예전 플러그인이면
+    /// false 라서 위젯이 딥링크로 봇 Home 을 연다. 시간이 다 되면 다시 보내지 않는다(같은 채팅 열기가 두 번 돌지 않게).
+    /// </summary>
+    public async Task<bool> OpenChatAsync(string id)
+    {
+        var result = await SendAsync<OpenResult>(HttpMethod.Post, "/api/open", new { id, chatOnly = true }, retryOnTimeout: false);
+        return result?.Chat == true;
+    }
+
     /// <summary>봇 얼굴. 한 번 받은 것은 기억한다. 없으면 null.</summary>
     public async Task<BitmapImage?> GetAvatarAsync(string botId)
     {
@@ -157,7 +167,7 @@ public sealed class InboxClient : IDisposable
         }
     }
 
-    private async Task<T?> SendAsync<T>(HttpMethod method, string path, object? body) where T : class
+    private async Task<T?> SendAsync<T>(HttpMethod method, string path, object? body, bool retryOnTimeout = true) where T : class
     {
         // 워커가 다시 뜨면 포트·토큰이 바뀌므로, 한 번 실패하면 endpoint.json 을 다시 읽고 한 번 더 해 본다.
         for (var attempt = 0; attempt < 2; attempt++)
@@ -176,6 +186,11 @@ public sealed class InboxClient : IDisposable
                     return result;
                 }
             }
+            catch (TaskCanceledException) when (retryOnTimeout == false)
+            {
+                // 워커가 답을 늦게 하는 것(포트가 바뀐 것이 아님): 다시 보내지 않는다
+                return null;
+            }
             catch (Exception)
             {
                 // 아래에서 연결 정보를 버리고 다시 시도한다.
@@ -192,5 +207,7 @@ public sealed class InboxClient : IDisposable
     private sealed class OpenResult
     {
         [JsonPropertyName("opened")] public bool Opened { get; set; }
+        /// <summary>알림을 보낸 채팅을 열었는지(0.5.3 플러그인). 예전 플러그인은 보내지 않아 false.</summary>
+        [JsonPropertyName("chat")] public bool Chat { get; set; }
     }
 }

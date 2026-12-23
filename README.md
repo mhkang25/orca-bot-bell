@@ -71,10 +71,11 @@ bar item stays hidden.
 ## Using the widget
 
 - Click the bell to open the list. Filters: All, Questions, Messages.
-- Click a question: Orca opens that bot's home chat (`orca://bot/<id>`). The question stays until
-  you answer it.
-- Click a message: Orca opens that bot's Home chat the same way, also for bots on paired PCs, and
-  the message leaves the list. The bin removes it without opening.
+- Click a question: Orca opens the chat that asked it. When that chat is gone, Orca opens
+  the bot's Home chat (`orca://bot/<id>`) and then the item with the question. The question stays
+  until you answer it.
+- Click a message: Orca opens the chat that sent it, or the bot's Home chat when that chat is
+  gone, and the message leaves the list. The bin removes it without opening.
 - *Auto-remove messages once read* (right-click menu, on by default): when you read a chat in Orca,
   its messages leave the list by themselves. Questions stay until you answer them.
 - *Clear all messages* (list header or right-click menu) removes every message and keeps the
@@ -163,6 +164,16 @@ The bot pictures in `plugin/assets/` come from Orca's own avatar art (MIT); see
 regenerates them from an Orca installation when Orca adds new mascots or outfits.
 
 ## Changes
+
+### 0.5.3
+
+- Clicking a question or a message now opens the chat it came from, not just the bot's Home chat.
+  The idea and the first code came from SparkTheCreater.
+- When that chat no longer exists, Bot Bell opens the bot's Home chat, and for a question also the item
+  with that question. The item part needs a recent Orca (checked with 1.4.319).
+- Questions and messages from bots on a paired PC go to the bot's Home chat, as before. They do not
+  open while that PC is off or not connected.
+- Reading many bots starts fewer Orca commands at once, so a click at that moment is not held up.
 
 ### 0.5.2
 

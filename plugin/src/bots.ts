@@ -87,7 +87,8 @@ export type BotReader = {
   /** 이 PC 의 bot.json 만 읽은 봇 목록. 빠르고 실패하지 않는다. */
   localBots(): BotInfo[]
   needsYou(bot: BotInfo): Promise<NeedsYouItem[] | null>
-  chats(bot: BotInfo): Promise<BotChat[] | null>
+  /** 열린 채팅. all 이면 닫힌 채팅까지(느려서 필요할 때만). 못 읽으면 null. */
+  chats(bot: BotInfo, all?: boolean): Promise<BotChat[] | null>
   /**
    * chat id -> 상태와 봇 홈 목록. 읽지 못하면 null. server 를 주면 그 페어링된 PC 에서 읽는다
    * (그 PC 자신이 보는 안 읽음 — 그 PC 에서 채팅을 읽었는지).
@@ -281,12 +282,15 @@ export function takeCliError(): string {
   return e
 }
 
-function runCli<T>(args: string[], timeout = 20000): Promise<T | null> {
+/** 부를 CLI. 시험은 가짜 CLI(node 스크립트)를 넣는다. */
+export type CliCommand = { file: string; prefix: string[] }
+
+function runCli<T>(args: string[], timeout = 20000, cli?: CliCommand): Promise<T | null> {
   if (process.env.ORCA_INBOX_CLI === 'off') return Promise.resolve(null)
   return new Promise((resolve) => {
     execFile(
-      orcaExecutable(),
-      [...args, '--json'],
+      cli?.file ?? orcaExecutable(),
+      [...(cli?.prefix ?? []), ...args, '--json'],
       { windowsHide: true, timeout, maxBuffer: 32 * 1024 * 1024, env: cliEnv() },
       (err, stdout, stderr) => {
         try {
@@ -300,6 +304,48 @@ function runCli<T>(args: string[], timeout = 20000): Promise<T | null> {
       }
     )
   })
+}
+
+/** 한꺼번에 max 개까지만 돌리고 나머지는 차례를 기다리게 한다. */
+export class Slots {
+  private busy = 0
+  private readonly waiting: (() => void)[] = []
+  constructor(private readonly max: number) {}
+
+  async run<T>(job: () => Promise<T>): Promise<T> {
+    if (this.busy < this.max) this.busy++
+    else await new Promise<void>((resolve) => this.waiting.push(resolve))
+    try {
+      return await job()
+    } finally {
+      // 기다리는 일이 있으면 자리를 그대로 넘긴다
+      const next = this.waiting.shift()
+      if (next) next()
+      else this.busy--
+    }
+  }
+}
+
+/**
+ * 이 PC 봇 읽기(동기화)는 CLI 를 6개까지만 같이 띄운다. 20개 넘게 한꺼번에 띄우면 그 순간 플러그인 답이 0.2초쯤 늦고
+ * CLI 하나가 0.4초에서 1초 넘게 걸려, 그때 누른 알림도 느려진다. 알림 열기와 다른 PC 읽기는 여기 넣지 않는다:
+ * 알림 열기는 기다리면 안 되고, 다른 PC 읽기는 꺼진 PC 를 십여 초 기다리며 자리를 차지한다.
+ */
+const localReads = new Slots(6)
+
+/** 채팅 열기(orca bot chats open)를 기다리는 한도. 위젯이 /api/open 을 기다리는 5초보다 짧아야 Home 으로 넘어갈 틈이 남는다. */
+export const OPEN_CHAT_TIMEOUT_MS = 4000
+
+/**
+ * 이 PC 봇의 그 채팅을 탭으로 다시 열고 앞에 세운다(닫힌 자동화 채팅도 대개 다시 열린다).
+ * 다른 PC 봇은 부르지 않는다: --environment 로 부르면 --focus 가 그 PC 의 Orca 창에서 탭을 바꾸고
+ * 이 PC 화면은 그대로이며, 그 PC 가 꺼져 있으면 시간 한도까지 기다리게 된다.
+ */
+export async function openBotChat(chatId: string, botName: string, timeout = OPEN_CHAT_TIMEOUT_MS, cli?: CliCommand): Promise<boolean> {
+  if (process.env.ORCA_INBOX_CLI === 'off') return false
+  const id = chatId.startsWith('chat:') ? chatId : `chat:${chatId}`
+  const res = await runCli<Record<string, unknown>>(['bot', 'chats', 'open', id, '--bot', botName, '--focus'], timeout, cli)
+  return res !== null
 }
 
 export type PsResult = {
@@ -391,21 +437,27 @@ export function cliReader(root = botsRoot()): BotReader {
       return toBotInfos(list.bots ?? [], readBots(root), envIds)
     },
     async needsYou(bot) {
-      const r = await runCli<{ items?: NeedsYouItem[] }>(
-        ['bot', 'item', 'list', '--bot', bot.name, '--status', 'needs-you', ...onServer(bot)],
-        timeoutFor(bot)
-      )
+      const read = () =>
+        runCli<{ items?: NeedsYouItem[] }>(
+          ['bot', 'item', 'list', '--bot', bot.name, '--status', 'needs-you', ...onServer(bot)],
+          timeoutFor(bot)
+        )
+      const r = await (bot.server ? read() : localReads.run(read))
       return r ? (r.items ?? []) : null
     },
-    async chats(bot) {
-      const r = await runCli<{ chats?: BotChat[] }>(['bot', 'chats', '--bot', bot.name, ...onServer(bot)], timeoutFor(bot))
+    async chats(bot, all) {
+      const args = ['bot', 'chats', '--bot', bot.name, ...(all ? ['--all'] : []), ...onServer(bot)]
+      const read = () => runCli<{ chats?: BotChat[] }>(args, timeoutFor(bot))
+      const r = await (bot.server ? read() : localReads.run(read))
       return r ? (r.chats ?? []) : null
     },
     async chatPanes(server) {
-      const r = await runCli<PsResult>(
-        ['worktree', 'ps', '--since', '7d', ...(server ? ['--environment', server] : [])],
-        server ? REMOTE_CLI_TIMEOUT_MS : LOCAL_CLI_TIMEOUT_MS
-      )
+      const read = () =>
+        runCli<PsResult>(
+          ['worktree', 'ps', '--since', '7d', ...(server ? ['--environment', server] : [])],
+          server ? REMOTE_CLI_TIMEOUT_MS : LOCAL_CLI_TIMEOUT_MS
+        )
+      const r = await (server ? read() : localReads.run(read))
       return r ? parsePs(r) : null
     },
     looks: (server) => readLooks(server)

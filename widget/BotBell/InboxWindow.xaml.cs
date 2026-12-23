@@ -246,11 +246,22 @@ public partial class InboxWindow : Window
         BringOrcaToFront();
         // Orca 가 앞으로 나오며 잠깐 '항상 위'가 되어도 종이 가려지지 않게 3초 동안 종을 계속 맨 위로
         _bell.KeepOnTop(TimeSpan.FromSeconds(3));
-        // 질문·메시지 모두 Orca 딥링크 orca://bot/<봇 id> 로 그 봇의 Home 채팅을 연다(0.5.0).
+        // 먼저 알림을 보낸 채팅을 연다(이 PC 봇만, 플러그인이 4초 안에 못 열면 false). 열면 메시지는 플러그인이 지운다
+        if (await _bell.Client.OpenChatAsync(row.Notice.Id))
+        {
+            Hide();
+            await _bell.PollAsync();
+            return;
+        }
+        // 못 열면(다른 PC 봇·채팅 id 없음·실패·예전 플러그인) Orca 딥링크 orca://bot/<봇 id> 로 그 봇의 Home 채팅을 연다(0.5.0).
         // Orca 는 이 PC 와 페어링된 PC 들의 봇 목록에서 id 를 찾아 열므로 다른 PC 봇도 된다
         // (0.4.x 는 메시지와 다른 PC 봇을 플러그인의 workspace.open 으로 열었는데 workspaceId 가 없으면 안 열렸다).
-        if (OpenBotHome(RawBotId(row.Notice.BotId)))
+        // 그 봇 Home 을 이미 보고 있으면 Home 링크만으로는 화면이 그대로라 안 열린 것처럼 보인다.
+        // 그래서 질문은 이어서 그 항목 상세까지 연다.
+        var links = BotLinks(row.Notice.BotId, row.NeedsAnswer ? row.Notice.ItemNumber : null);
+        if (links.Count > 0 && OpenLink(links[0]))
         {
+            if (links.Count > 1) _ = OpenLinkLaterAsync(links[1], ItemLinkDelay(row.Notice.BotId));
             // 질문은 답이 달릴 때까지 그대로 둔다. 메시지는 읽은 것으로 보고 목록에서 지운다
             Hide();
             if (row.NeedsAnswer == false) Redraw(await _bell.Client.RemoveAsync(row.Notice.Id));
@@ -271,16 +282,37 @@ public partial class InboxWindow : Window
     }
 
     /// <summary>
-    /// Orca 공식 딥링크 orca://bot/&lt;봇 id&gt; 를 연다. Orca 는 그 봇의 홈 채팅을 띄우고 오른쪽 사이드바를 '홈'
-    /// 탭(봇 작업 목록)으로 바꾼다. 항목 상세까지 여는 인자(item)는 외부 대화에 연결된 항목에만 쓰여 여기선 쓰지 않는다.
+    /// 차례로 열 Orca 공식 딥링크. 첫째 orca://bot/&lt;봇 id&gt; 는 그 봇의 Home 채팅을 띄운다.
+    /// 둘째 orca://bot/&lt;봇 id&gt;?botItem=&lt;번호&gt; 는 오른쪽 사이드바에 그 항목 상세(질문)를 연다(Orca 1.4.319 에서 확인).
+    /// 항목 링크만 열면 봇 작업공간으로는 가지만 Home 채팅 탭을 고르지 않아서 둘을 차례로 연다. 봇 id 가 이상하면 빈 목록.
     /// </summary>
-    private bool OpenBotHome(string? botId)
+    public static IReadOnlyList<string> BotLinks(string? botKey, int? itemNumber)
     {
+        var botId = RawBotId(botKey);
         // Orca 가 받는 봇 id 모양: 영문·숫자·_·- 1~128자
-        if (string.IsNullOrEmpty(botId) || System.Text.RegularExpressions.Regex.IsMatch(botId, "^[A-Za-z0-9_-]{1,128}$") == false) return false;
+        if (botId == null || System.Text.RegularExpressions.Regex.IsMatch(botId, @"\A[A-Za-z0-9_-]{1,128}\z") == false) return Array.Empty<string>();
+        var home = $"orca://bot/{botId}";
+        return itemNumber is > 0 ? new[] { home, $"{home}?botItem={itemNumber}" } : new[] { home };
+    }
+
+    /// <summary>
+    /// Home 링크 뒤 항목 링크까지 기다릴 시간(ms). Orca 가 이 PC 봇 Home 을 여는 데는 254ms 를 넘은 적이 없어
+    /// 450ms 로 둔다. 다른 PC 봇은 잰 기록이 없어 예전처럼 1초를 기다린다.
+    /// </summary>
+    public static int ItemLinkDelay(string? botKey) => botKey?.Contains('@') == true ? 1000 : 450;
+
+    /// <summary>Home 이 뜬 뒤에 항목을 연다. 먼저 보내면 Home 으로 화면이 바뀔 때 Orca 가 항목 열기를 취소한다.</summary>
+    private static async Task OpenLinkLaterAsync(string link, int delayMs)
+    {
+        await Task.Delay(delayMs);
+        OpenLink(link);
+    }
+
+    private static bool OpenLink(string link)
+    {
         try
         {
-            Process.Start(new ProcessStartInfo($"orca://bot/{botId}") { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(link) { UseShellExecute = true });
             return true;
         }
         catch (Exception)
